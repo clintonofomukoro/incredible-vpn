@@ -4,22 +4,31 @@ service cloud.firestore {
     function signedIn() {
       return request.auth != null;
     }
+
     function isFounder() {
       return signedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'founder';
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'founder';
     }
 
     match /users/{userId} {
       allow read: if signedIn() && (request.auth.uid == userId || isFounder());
+
+      // Client-created accounts can never grant themselves Founder access.
       allow create: if signedIn()
         && request.auth.uid == userId
         && request.resource.data.get('role', 'user') == 'user';
+
+      // Ordinary users can edit only basic profile fields, never role,
+      // subscription, payment, or wallet information.
       allow update: if isFounder() || (
         signedIn()
         && request.auth.uid == userId
-        && request.resource.data.get('role', '') == resource.data.get('role', '')
+        && request.resource.data.get('role', 'user') == resource.data.get('role', 'user')
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['email', 'country', 'state', 'displayName', 'updatedAt'])
       );
+
       allow delete: if isFounder();
     }
 
